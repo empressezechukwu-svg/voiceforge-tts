@@ -11,7 +11,7 @@ jobs:
   test-inworld-tts:
     runs-on: ubuntu-latest
     steps:
-      - name: Test Inworld API credentials and TTS synthesis
+      - name: Test Inworld API credentials and save generated audio
         env:
           INWORLD_API_KEY: ${{ secrets.INWORLD }}
         run: |
@@ -33,10 +33,7 @@ jobs:
           request = urllib.request.Request(
               "https://api.inworld.ai/tts/v1/voice",
               data=payload,
-              headers={
-                  "Authorization": f"Basic {key}",
-                  "Content-Type": "application/json"
-              },
+              headers={"Authorization": f"Basic {key}", "Content-Type": "application/json"},
               method="POST"
           )
 
@@ -45,17 +42,16 @@ jobs:
                   result = json.loads(response.read().decode("utf-8"))
                   audio = result.get("audioContent")
                   if not audio:
-                      print("FAIL: Inworld returned HTTP success but no audioContent.")
+                      print("FAIL: Inworld returned no audioContent.")
                       sys.exit(1)
                   audio_bytes = base64.b64decode(audio, validate=True)
                   if not audio_bytes:
                       print("FAIL: Inworld returned empty audio.")
                       sys.exit(1)
-                  usage = result.get("usage", {})
-                  print("PASS: Inworld API authentication succeeded.")
-                  print(f"PASS: TTS synthesis returned {len(audio_bytes)} audio bytes.")
-                  print(f"Model: {usage.get('modelId', 'not reported')}")
-                  print(f"Processed characters: {usage.get('processedCharactersCount', 'not reported')}")
+                  with open("inworld-test.mp3", "wb") as audio_file:
+                      audio_file.write(audio_bytes)
+                  print("PASS: Inworld authentication and speech synthesis succeeded.")
+                  print(f"Saved generated MP3: {len(audio_bytes)} bytes.")
           except urllib.error.HTTPError as error:
               print(f"FAIL: Inworld API returned HTTP {error.code}.")
               try:
@@ -64,7 +60,11 @@ jobs:
               except Exception:
                   print("See Inworld API response in the job details.")
               sys.exit(1)
-          except Exception as error:
-              print(f"FAIL: TTS test could not complete: {type(error).__name__}: {error}")
-              sys.exit(1)
           PY
+      - name: Upload generated audio
+        uses: actions/upload-artifact@v4
+        with:
+          name: inworld-test-audio
+          path: inworld-test.mp3
+          if-no-files-found: error
+          retention-days: 7
