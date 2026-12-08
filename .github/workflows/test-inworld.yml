@@ -1,0 +1,70 @@
+name: Test Inworld TTS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/test-inworld.yml"
+  workflow_dispatch:
+
+jobs:
+  test-inworld-tts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Test Inworld API credentials and TTS synthesis
+        env:
+          INWORLD_API_KEY: ${{ secrets.INWORLD }}
+        run: |
+          python - <<'PY'
+          import os, sys, json, base64, urllib.request, urllib.error
+
+          key = os.environ.get("INWORLD_API_KEY", "").strip()
+          if not key:
+              print("FAIL: GitHub Actions secret INWORLD is missing or empty.")
+              sys.exit(1)
+
+          payload = json.dumps({
+              "text": "Hello. This is a test of the Inworld text to speech API.",
+              "voiceId": "Ashley",
+              "modelId": "inworld-tts-2",
+              "audioConfig": {"audioEncoding": "MP3"}
+          }).encode("utf-8")
+
+          request = urllib.request.Request(
+              "https://api.inworld.ai/tts/v1/voice",
+              data=payload,
+              headers={
+                  "Authorization": f"Basic {key}",
+                  "Content-Type": "application/json"
+              },
+              method="POST"
+          )
+
+          try:
+              with urllib.request.urlopen(request, timeout=60) as response:
+                  result = json.loads(response.read().decode("utf-8"))
+                  audio = result.get("audioContent")
+                  if not audio:
+                      print("FAIL: Inworld returned HTTP success but no audioContent.")
+                      sys.exit(1)
+                  audio_bytes = base64.b64decode(audio, validate=True)
+                  if not audio_bytes:
+                      print("FAIL: Inworld returned empty audio.")
+                      sys.exit(1)
+                  usage = result.get("usage", {})
+                  print("PASS: Inworld API authentication succeeded.")
+                  print(f"PASS: TTS synthesis returned {len(audio_bytes)} audio bytes.")
+                  print(f"Model: {usage.get('modelId', 'not reported')}")
+                  print(f"Processed characters: {usage.get('processedCharactersCount', 'not reported')}")
+          except urllib.error.HTTPError as error:
+              print(f"FAIL: Inworld API returned HTTP {error.code}.")
+              try:
+                  detail = json.loads(error.read().decode("utf-8"))
+                  print("API error:", detail.get("message") or detail.get("error") or "See Inworld response.")
+              except Exception:
+                  print("See Inworld API response in the job details.")
+              sys.exit(1)
+          except Exception as error:
+              print(f"FAIL: TTS test could not complete: {type(error).__name__}: {error}")
+              sys.exit(1)
+          PY
